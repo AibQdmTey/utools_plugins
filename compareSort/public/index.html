@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>文本行对比</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<div id="toolbar">
+  <span class="title">文本行对比 · 左右分栏</span>
+  <span id="stats"></span>
+  <button id="sort-btn" title="对左右文本各自按字典序排序后重新对比">⇅ 排序对比</button>
+  <button id="swap-btn">⇄ 交换</button>
+  <button id="copy-btn">复制 diff</button>
+  <button id="clear-btn">清空</button>
+</div>
+
+<div id="main">
+  <div id="input-area">
+    <div class="inp-panel">
+      <div class="inp-label"><span class="dot dot-red"></span>原文（旧）</div>
+      <textarea id="left-input" placeholder="粘贴原始文本…" spellcheck="false"></textarea>
+    </div>
+    <div class="inp-panel">
+      <div class="inp-label"><span class="dot dot-green"></span>新文（新）</div>
+      <textarea id="right-input" placeholder="粘贴修改后文本…" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <div id="diff-area">
+    <div id="diff-header">
+      <div class="diff-col-label">旧版本</div>
+      <div class="diff-col-label">新版本</div>
+    </div>
+    <div id="diff-panels">
+      <div class="diff-panel" id="left-panel">
+        <div class="hint">在上方输入原文与新文，差异将自动显示</div>
+      </div>
+      <div class="diff-panel" id="right-panel"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./Build.js"></script>
+</body>
+</html>

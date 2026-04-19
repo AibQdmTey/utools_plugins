@@ -1,0 +1,14 @@
+{
+  "name": "compare-sort",
+  "version": "0.0.1",
+  "private": true,
+  "description": "uTools 文本行对比插件（工程化版本）",
+  "scripts": {
+    "build": "bash bin/build.sh",
+    "clean": "rm -rf dist",
+    "watch": "tsc --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  }
+}
