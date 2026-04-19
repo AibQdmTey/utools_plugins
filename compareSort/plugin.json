@@ -1,0 +1,30 @@
+{
+    "pluginName": "文本行对比",
+    "version": "0.0.1",
+    "description": "类似 git diff 的文本行对比工具",
+    "author": "shiqi",
+    "logo": "logo.png",
+    "main": "index.html",
+    "features": [
+        {
+            "code": "compare_sort",
+            "explain": "对比两段文本的行差异（git diff 风格）",
+            "cmds": [
+                "行对比",
+                "hdb",
+                "文本对比",
+                {
+                    "type": "over",
+                    "label": "行对比",
+                    "minLength": 1
+                }
+            ]
+        }
+    ],
+    "platform": [
+        "win32",
+        "darwin",
+        "linux"
+    ],
+    "development": {}
+}

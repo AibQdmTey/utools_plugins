@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>文本行对比</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body, html {
+      height: 100%;
+      width: 100%;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      font-family: 'Menlo', 'Consolas', 'Monaco', monospace;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── 工具栏 ── */
+    #toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      background: #252526;
+      border-bottom: 1px solid #3c3c3c;
+      flex-shrink: 0;
+    }
+    #toolbar .title {
+      font-size: 12px;
+      color: #858585;
+      margin-right: auto;
+      letter-spacing: 0.4px;
+    }
+    #toolbar button {
+      padding: 3px 10px;
+      background: #3a3d41;
+      color: #d4d4d4;
+      border: 1px solid #4a4d52;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 12px;
+      font-family: inherit;
+      transition: background 0.12s;
+      white-space: nowrap;
+    }
+    #toolbar button:hover  { background: #4a4d52; }
+    #toolbar button:active { background: #5a5d62; }
+    #copy-btn.copied { background: #1e6e3e; border-color: #2a9e5a; color: #4ec994; }
+    #stats { font-size: 11px; color: #858585; }
+    #stats .ac { color: #4ec994; }
+    #stats .dc { color: #f44747; }
+
+    /* ── 主体 ── */
+    #main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    /* ── 输入区 ── */
+    #input-area {
+      flex: 0 0 30%;
+      display: flex;
+      border-bottom: 2px solid #3c3c3c;
+      min-height: 0;
+    }
+    .inp-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .inp-panel + .inp-panel { border-left: 1px solid #3c3c3c; }
+    .inp-label {
+      padding: 3px 8px;
+      font-size: 11px;
+      color: #858585;
+      background: #252526;
+      border-bottom: 1px solid #3c3c3c;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .inp-label .dot {
+      display: inline-block;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+    }
+    .dot-red   { background: #f44747; }
+    .dot-green { background: #4ec994; }
+    textarea {
+      flex: 1;
+      width: 100%;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      border: none;
+      padding: 6px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      resize: none;
+      outline: none;
+      line-height: 1.65;
+    }
+    textarea::placeholder { color: #484848; }
+
+    /* ── diff 输出区（左右分栏） ── */
+    #diff-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    #diff-header {
+      display: flex;
+      flex-shrink: 0;
+      border-bottom: 1px solid #3c3c3c;
+    }
+    .diff-col-label {
+      flex: 1;
+      padding: 3px 8px;
+      font-size: 11px;
+      color: #858585;
+      background: #252526;
+    }
+    .diff-col-label + .diff-col-label {
+      border-left: 1px solid #3c3c3c;
+    }
+
+    #diff-panels {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+
+    .diff-panel {
+      flex: 1;
+      overflow-y: scroll;
+      overflow-x: auto;
+      min-width: 0;
+    }
+    .diff-panel + .diff-panel {
+      border-left: 1px solid #3c3c3c;
+    }
+    .diff-panel::-webkit-scrollbar { width: 6px; height: 6px; }
+    .diff-panel::-webkit-scrollbar-track { background: #1e1e1e; }
+    .diff-panel::-webkit-scrollbar-thumb { background: #424242; border-radius: 3px; }
+
+    /* diff 表格 */
+    .diff-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    .diff-table td {
+      padding: 0;
+      line-height: 1.65;
+      white-space: pre;
+      vertical-align: middle;
+      overflow: hidden;
+    }
+    .td-ln {
+      width: 44px;
+      min-width: 44px;
+      max-width: 44px;
+      text-align: right;
+      color: #4a4a4a;
+      user-select: none;
+      border-right: 1px solid #2e2e2e;
+      padding: 0 6px 0 0;
+      font-size: 11px;
+    }
+    .td-sign {
+      width: 18px;
+      min-width: 18px;
+      max-width: 18px;
+      text-align: center;
+      user-select: none;
+      padding: 0 2px;
+    }
+    .td-code {
+      padding: 0 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 行类型 */
+    tr.row-del { background: #3d1515; }
+    tr.row-del .td-ln   { color: #7a4040; border-color: #5a2020; }
+    tr.row-del .td-sign { color: #f44747; }
+    tr.row-del .td-code { color: #f5aaaa; }
+
+    tr.row-add { background: #163320; }
+    tr.row-add .td-ln   { color: #3a7a50; border-color: #1e5230; }
+    tr.row-add .td-sign { color: #4ec994; }
+    tr.row-add .td-code { color: #a0e8c0; }
+
+    tr.row-eq .td-ln   { color: #4a4a4a; }
+    tr.row-eq .td-sign { color: transparent; }
+    tr.row-eq:hover { background: #282a2e; }
+
+    /* 空行（占位，斜线纹） */
+    tr.row-empty td {
+      background: repeating-linear-gradient(
+        -45deg,
+        #282828,
+        #282828 3px,
+        #222222 3px,
+        #222222 9px
+      );
+      border-color: transparent !important;
+      color: transparent !important;
+      user-select: none;
+    }
+
+    /* hunk 分隔 */
+    tr.row-hunk td {
+      background: #0d2535;
+      color: #4a8fa8;
+      font-style: italic;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-top: 1px solid #1a4055;
+      border-bottom: 1px solid #1a4055;
+    }
+
+    /* 提示 */
+    .hint {
+      padding: 24px;
+      text-align: center;
+      color: #4a4a4a;
+      font-size: 12px;
+    }
+    .hint.ok { color: #4ec994; opacity: 0.8; }
+  </style>
+</head>
+<body>
+
+<div id="toolbar">
+  <span class="title">文本行对比 · 左右分栏</span>
+  <span id="stats"></span>
+  <button id="swap-btn">⇄ 交换</button>
+  <button id="copy-btn">复制 diff</button>
+  <button id="clear-btn">清空</button>
+</div>
+
+<div id="main">
+  <!-- 输入区 -->
+  <div id="input-area">
+    <div class="inp-panel">
+      <div class="inp-label"><span class="dot dot-red"></span>原文（旧）</div>
+      <textarea id="left-input" placeholder="粘贴原始文本…" spellcheck="false"></textarea>
+    </div>
+    <div class="inp-panel">
+      <div class="inp-label"><span class="dot dot-green"></span>新文（新）</div>
+      <textarea id="right-input" placeholder="粘贴修改后文本…" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <!-- 左右分栏 diff -->
+  <div id="diff-area">
+    <div id="diff-header">
+      <div class="diff-col-label">旧版本</div>
+      <div class="diff-col-label">新版本</div>
+    </div>
+    <div id="diff-panels">
+      <div class="diff-panel" id="left-panel">
+        <div class="hint">在上方输入原文与新文，差异将自动显示</div>
+      </div>
+      <div class="diff-panel" id="right-panel"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════════════
+   LCS 逐行 diff（完全内联，无需 CDN）
+   返回数组：{ type: 'equal'|'delete'|'insert', text }
+════════════════════════════════════════════════ */
+function lcsLines(oldLines, newLines) {
+  const m = oldLines.length, n = newLines.length;
+
+  // 超大文本用 patience 近似（直接分块），避免 O(mn) 内存溢出
+  if (m * n > 4_000_000) return diffFallback(oldLines, newLines);
+
+  // dp[i][j] = LCS 长度
+  const dp = new Uint32Array((m + 1) * (n + 1));
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i * (n + 1) + j] = oldLines[i - 1] === newLines[j - 1]
+        ? dp[(i - 1) * (n + 1) + (j - 1)] + 1
+        : Math.max(dp[(i - 1) * (n + 1) + j], dp[i * (n + 1) + (j - 1)]);
+    }
+  }
+
+  // 回溯
+  const result = [];
+  let i = m, j = n;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
+      result.push({ type: 'equal', text: oldLines[i - 1] });
+      i--; j--;
+    } else if (j > 0 && (i === 0 || dp[i * (n + 1) + (j - 1)] >= dp[(i - 1) * (n + 1) + j])) {
+      result.push({ type: 'insert', text: newLines[j - 1] });
+      j--;
+    } else {
+      result.push({ type: 'delete', text: oldLines[i - 1] });
+      i--;
+    }
+  }
+  result.reverse();
+  return result;
+}
+
+// 超大文本降级：仅标记全删 + 全增
+function diffFallback(oldLines, newLines) {
+  return [
+    ...oldLines.map(t => ({ type: 'delete', text: t })),
+    ...newLines.map(t => ({ type: 'insert', text: t })),
+  ];
+}
+
+/* ════════════════════════════════════════════════
+   将 diff 结果转为分栏行数组
+   每项 { left, right }，left/right：{ type, ln, text }
+   type: 'equal' | 'delete' | 'insert' | 'empty' | 'hunk'
+════════════════════════════════════════════════ */
+function buildSplitRows(diffResult, collapseCtx = 3) {
+  // 先分组：把连续的 delete/insert 凑对
+  const groups = [];
+  let i = 0;
+  while (i < diffResult.length) {
+    const d = diffResult[i];
+    if (d.type === 'equal') {
+      groups.push({ type: 'equal', lines: [d.text] });
+      // 合并相邻 equal
+      i++;
+      while (i < diffResult.length && diffResult[i].type === 'equal') {
+        groups[groups.length - 1].lines.push(diffResult[i].text);
+        i++;
+      }
+    } else {
+      const dels = [], ins = [];
+      while (i < diffResult.length && diffResult[i].type === 'delete') { dels.push(diffResult[i++].text); }
+      while (i < diffResult.length && diffResult[i].type === 'insert') { ins.push(diffResult[i++].text); }
+      groups.push({ type: 'change', dels, ins });
+    }
+  }
+
+  // 分配行号
+  let oldLn = 1, newLn = 1;
+  const rawRows = []; // { left:{type,ln,text}, right:{type,ln,text} }
+
+  groups.forEach(g => {
+    if (g.type === 'equal') {
+      g.lines.forEach(t => {
+        rawRows.push({
+          left:  { type: 'equal',  ln: oldLn++, text: t },
+          right: { type: 'equal',  ln: newLn++, text: t },
+        });
+      });
+    } else {
+      const maxLen = Math.max(g.dels.length, g.ins.length);
+      for (let k = 0; k < maxLen; k++) {
+        const hasDel = k < g.dels.length;
+        const hasIns = k < g.ins.length;
+        rawRows.push({
+          left:  hasDel ? { type: 'delete', ln: oldLn++, text: g.dels[k] } : { type: 'empty', ln: null, text: '' },
+          right: hasIns ? { type: 'insert', ln: newLn++, text: g.ins[k] } : { type: 'empty', ln: null, text: '' },
+        });
+      }
+    }
+  });
+
+  // 折叠连续 equal（保留首尾 collapseCtx 行）
+  const visible = [];
+  let j = 0;
+  while (j < rawRows.length) {
+    if (rawRows[j].left.type === 'equal') {
+      let end = j;
+      while (end < rawRows.length && rawRows[end].left.type === 'equal') end++;
+      const len = end - j;
+      if (len <= collapseCtx * 2 + 1) {
+        for (let k = j; k < end; k++) visible.push(rawRows[k]);
+      } else {
+        for (let k = j; k < j + collapseCtx; k++) visible.push(rawRows[k]);
+        const hunkInfo = `@@ -${rawRows[j].left.ln},${len} +${rawRows[j].right.ln},${len} @@`;
+        visible.push({ hunk: hunkInfo });
+        for (let k = end - collapseCtx; k < end; k++) visible.push(rawRows[k]);
+      }
+      j = end;
+    } else {
+      visible.push(rawRows[j]);
+      j++;
+    }
+  }
+
+  return visible;
+}
+
+/* ════════════════════════════════════════════════
+   DOM 渲染
+════════════════════════════════════════════════ */
+function makeTable() {
+  const t = document.createElement('table');
+  t.className = 'diff-table';
+  return t;
+}
+
+function makeRow(type, ln, sign, text) {
+  const tr = document.createElement('tr');
+  tr.className = 'row-' + type;
+
+  const lnTd = document.createElement('td');
+  lnTd.className = 'td-ln';
+  lnTd.textContent = ln != null ? ln : '';
+
+  const signTd = document.createElement('td');
+  signTd.className = 'td-sign';
+  signTd.textContent = sign;
+
+  const codeTd = document.createElement('td');
+  codeTd.className = 'td-code';
+  codeTd.textContent = text;
+
+  tr.appendChild(lnTd);
+  tr.appendChild(signTd);
+  tr.appendChild(codeTd);
+  return tr;
+}
+
+function makeHunkRow(info) {
+  const tr = document.createElement('tr');
+  tr.className = 'row-hunk';
+  const td = document.createElement('td');
+  td.colSpan = 3;
+  td.textContent = info;
+  tr.appendChild(td);
+  return tr;
+}
+
+function renderSplit(rows) {
+  const leftTable  = makeTable();
+  const rightTable = makeTable();
+
+  rows.forEach(row => {
+    if (row.hunk) {
+      leftTable.appendChild(makeHunkRow(row.hunk));
+      rightTable.appendChild(makeHunkRow(row.hunk));
+      return;
+    }
+    const { left, right } = row;
+
+    // 左侧
+    if (left.type === 'empty') {
+      leftTable.appendChild(makeRow('empty', null, '', ''));
+    } else {
+      const sign = left.type === 'delete' ? '-' : left.type === 'insert' ? '+' : ' ';
+      const cls  = left.type === 'delete' ? 'del' : left.type === 'insert' ? 'add' : 'eq';
+      leftTable.appendChild(makeRow(cls, left.ln, sign, left.text));
+    }
+
+    // 右侧
+    if (right.type === 'empty') {
+      rightTable.appendChild(makeRow('empty', null, '', ''));
+    } else {
+      const sign = right.type === 'insert' ? '+' : right.type === 'delete' ? '-' : ' ';
+      const cls  = right.type === 'insert' ? 'add' : right.type === 'delete' ? 'del' : 'eq';
+      rightTable.appendChild(makeRow(cls, right.ln, sign, right.text));
+    }
+  });
+
+  leftPanel.innerHTML  = '';
+  rightPanel.innerHTML = '';
+  leftPanel.appendChild(leftTable);
+  rightPanel.appendChild(rightTable);
+}
+
+/* ════════════════════════════════════════════════
+   主逻辑
+════════════════════════════════════════════════ */
+const leftInput  = document.getElementById('left-input');
+const rightInput = document.getElementById('right-input');
+const leftPanel  = document.getElementById('left-panel');
+const rightPanel = document.getElementById('right-panel');
+const statsEl    = document.getElementById('stats');
+const copyBtn    = document.getElementById('copy-btn');
+const clearBtn   = document.getElementById('clear-btn');
+const swapBtn    = document.getElementById('swap-btn');
+
+function runDiff() {
+  const leftText  = leftInput.value;
+  const rightText = rightInput.value;
+
+  if (!leftText && !rightText) {
+    leftPanel.innerHTML  = '<div class="hint">在上方输入原文与新文，差异将自动显示</div>';
+    rightPanel.innerHTML = '';
+    statsEl.innerHTML = '';
+    return;
+  }
+
+  const oldLines = leftText  ? leftText.split('\n')  : [];
+  const newLines = rightText ? rightText.split('\n') : [];
+
+  const diffResult = lcsLines(oldLines, newLines);
+
+  const addCount = diffResult.filter(d => d.type === 'insert').length;
+  const delCount = diffResult.filter(d => d.type === 'delete').length;
+
+  if (addCount === 0 && delCount === 0) {
+    leftPanel.innerHTML  = '<div class="hint ok">✓ 两段文本完全相同</div>';
+    rightPanel.innerHTML = '';
+    statsEl.innerHTML = '';
+    return;
+  }
+
+  const rows = buildSplitRows(diffResult);
+  renderSplit(rows);
+
+  statsEl.innerHTML =
+    `<span class="ac">+${addCount}</span>&nbsp;<span class="dc">-${delCount}</span>`;
+}
+
+/* debounce */
+let timer = null;
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(runDiff, 280);
+}
+leftInput.addEventListener('input', schedule);
+rightInput.addEventListener('input', schedule);
+
+/* 同步滚动 */
+let syncLock = false;
+function syncScroll(src, dst) {
+  src.addEventListener('scroll', () => {
+    if (syncLock) return;
+    syncLock = true;
+    dst.scrollTop  = src.scrollTop;
+    dst.scrollLeft = src.scrollLeft;
+    syncLock = false;
+  });
+}
+syncScroll(leftPanel, rightPanel);
+syncScroll(rightPanel, leftPanel);
+
+/* 清空 */
+clearBtn.addEventListener('click', () => {
+  leftInput.value = rightInput.value = '';
+  runDiff();
+  leftInput.focus();
+});
+
+/* 交换 */
+swapBtn.addEventListener('click', () => {
+  [leftInput.value, rightInput.value] = [rightInput.value, leftInput.value];
+  runDiff();
+});
+
+/* 复制 diff */
+copyBtn.addEventListener('click', () => {
+  const left  = leftInput.value;
+  const right = rightInput.value;
+  if (!left && !right) return;
+
+  const diffResult = lcsLines(
+    left  ? left.split('\n')  : [],
+    right ? right.split('\n') : []
+  );
+  const text = diffResult.map(d => {
+    if (d.type === 'insert') return '+ ' + d.text;
+    if (d.type === 'delete') return '- ' + d.text;
+    return '  ' + d.text;
+  }).join('\n');
+
+  navigator.clipboard.writeText(text).then(() => {
+    copyBtn.textContent = '已复制 ✓';
+    copyBtn.classList.add('copied');
+    setTimeout(() => {
+      copyBtn.textContent = '复制 diff';
+      copyBtn.classList.remove('copied');
+    }, 1800);
+  });
+});
+
+/* utools 入口 */
+if (typeof utools !== 'undefined') {
+  utools.onPluginEnter(({ type, payload }) => {
+    if (payload && type === 'over') {
+      leftInput.value = payload;
+      rightInput.focus();
+    } else {
+      leftInput.focus();
+    }
+    runDiff();
+  });
+}
+</script>
+</body>
+</html>
