@@ -159,7 +159,8 @@
     }
     .diff-table td {
       padding: 0;
-      line-height: 1.65;
+      height: 22px;       /* 固定行高，确保空占位行不塌缩 */
+      line-height: 22px;
       white-space: pre;
       vertical-align: middle;
       overflow: hidden;
@@ -244,6 +245,7 @@
 <div id="toolbar">
   <span class="title">文本行对比 · 左右分栏</span>
   <span id="stats"></span>
+  <button id="sort-btn" title="对左右文本各自按字典序排序后重新对比">⇅ 排序对比</button>
   <button id="swap-btn">⇄ 交换</button>
   <button id="copy-btn">复制 diff</button>
   <button id="clear-btn">清空</button>
@@ -418,15 +420,16 @@ function makeRow(type, ln, sign, text) {
 
   const lnTd = document.createElement('td');
   lnTd.className = 'td-ln';
-  lnTd.textContent = ln != null ? ln : '';
+  // 用不换行空格确保空行不塌缩
+  lnTd.textContent = ln != null ? ln : '\u00a0';
 
   const signTd = document.createElement('td');
   signTd.className = 'td-sign';
-  signTd.textContent = sign;
+  signTd.textContent = sign || '\u00a0';
 
   const codeTd = document.createElement('td');
   codeTd.className = 'td-code';
-  codeTd.textContent = text;
+  codeTd.textContent = text !== '' ? text : '\u00a0';
 
   tr.appendChild(lnTd);
   tr.appendChild(signTd);
@@ -492,6 +495,7 @@ const statsEl    = document.getElementById('stats');
 const copyBtn    = document.getElementById('copy-btn');
 const clearBtn   = document.getElementById('clear-btn');
 const swapBtn    = document.getElementById('swap-btn');
+const sortBtn    = document.getElementById('sort-btn');
 
 function runDiff() {
   const leftText  = leftInput.value;
@@ -559,6 +563,28 @@ clearBtn.addEventListener('click', () => {
 /* 交换 */
 swapBtn.addEventListener('click', () => {
   [leftInput.value, rightInput.value] = [rightInput.value, leftInput.value];
+  runDiff();
+});
+
+/* 排序对比 */
+function sortLines(text) {
+  if (!text) return text;
+  return text.split('\n').sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).join('\n');
+}
+sortBtn.addEventListener('click', () => {
+  const leftSorted  = sortLines(leftInput.value);
+  const rightSorted = sortLines(rightInput.value);
+  if (leftSorted === leftInput.value && rightSorted === rightInput.value) return;
+  leftInput.value  = leftSorted;
+  rightInput.value = rightSorted;
+  sortBtn.textContent = '⇅ 已排序';
+  sortBtn.style.background = '#1e3e5e';
+  sortBtn.style.borderColor = '#2a5e8e';
+  sortBtn.style.color = '#6ab0e0';
+  setTimeout(() => {
+    sortBtn.textContent = '⇅ 排序对比';
+    sortBtn.style.cssText = '';
+  }, 1600);
   runDiff();
 });
 

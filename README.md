@@ -508,7 +508,267 @@ myPlugin/
 2. 构建输出到 `dist/`
 3. 将 `dist/` 作为实际插件目录
 
-## 8. 常见坑
+## 8. 复杂项目结构参考
+
+上面介绍的是最小插件结构，但真实项目往往会复杂很多。以你提供的 `fork-utools-recent-projects` 为例，它已经不是“一个 HTML 页面 + 一个 `plugin.json`”的级别，而是一个带源码分层、构建脚本、测试、设置界面和多平台适配的完整工程。
+
+这个项目虽然最终运行的是 JavaScript，但源码层实际使用了 `TypeScript + TSX`，再通过脚本编译并组装成 `uTools` 可识别的 `dist/` 目录。
+
+一个更接近真实大型插件的目录通常会像这样：
+
+```text
+project-root/
+|-- package.json
+|-- tsconfig.json
+|-- jest.config.js
+|-- public/
+|   |-- plugin.json
+|   |-- preload.js
+|-- src/
+|   |-- Build.ts
+|   |-- Applications.ts
+|   |-- Entrance.ts
+|   |-- Context.ts
+|   |-- Types.ts
+|   |-- parser/
+|   |-- setting/
+|   |-- utils/
+|   |-- i18n/
+|-- test/
+|-- bin/
+|   |-- build.sh
+|   |-- build.ps1
+|   |-- build-css.js
+|   |-- build-icon.js
+|   |-- build-version.js
+|-- dist/
+```
+
+### 8.1 各目录分别负责什么
+
+#### `public/`
+
+这里放的是最终需要原样进入插件目录的静态文件，例如：
+
+- `plugin.json`
+- `preload.js`
+- 图标、模板 HTML、静态资源
+
+在 `fork-utools-recent-projects` 里，真正给 `uTools` 使用的插件清单就在 `public/plugin.json`，而不是项目根目录。这种组织方式很适合复杂项目，因为：
+
+- 源码和最终插件入口分离
+- 构建时可以直接把 `public/` 拷贝到 `dist/`
+- 便于明确哪些文件属于“最终交付物”
+
+#### `src/`
+
+这里放业务源码。这个项目把源码拆得很清晰，典型分层如下：
+
+- `src/parser/`：不同软件的数据解析器
+- `src/setting/`：插件设置界面
+- `src/utils/`：通用工具函数
+- `src/i18n/`：中英文文案
+- `src/Types.ts`：核心类型、执行器、抽象基类
+- `src/Context.ts`：插件运行时上下文和设置读取
+- `src/Applications.ts`：把各个能力模块汇总并映射到功能入口
+- `src/Build.ts`：最终导出给 `uTools` 的 `window.exports`
+
+这种结构很值得参考，因为复杂插件的真正难点通常不是“页面怎么写”，而是：
+
+- 多种功能如何组织
+- 多个平台逻辑如何隔离
+- 不同数据源如何统一抽象
+- 设置项如何复用
+
+#### `bin/`
+
+这里放构建脚本。因为 `uTools` 对插件代码可读性有要求，很多项目不会直接走传统前端的单文件打包，而是：
+
+1. 先把 `ts/tsx` 编译为多个 `js` 文件
+2. 再把 `public/` 拷贝到 `dist/`
+3. 再生成样式、图标、版本号等附加内容
+4. 再把运行所需依赖按目录形式复制到 `dist/`
+
+也就是说，这类项目的“打包”更像“组装插件目录”，而不是“打成一个 bundle”。
+
+#### `test/`
+
+复杂插件最好保留测试目录。这个项目用的是：
+
+- `jest`
+- `ts-jest`
+- `jsdom`
+
+它的测试主要针对解析器和工具函数，这很合理，因为这类插件的高风险点通常在：
+
+- 配置文件解析
+- 路径处理
+- 跨平台兼容
+- 数据格式差异
+
+### 8.2 复杂插件的运行入口怎么组织
+
+这个项目的关键思路是：`plugin.json` 只负责声明功能，真正的逻辑映射由 `preload.js` 和源码里的构建模块完成。
+
+大致链路是：
+
+1. `public/plugin.json` 定义很多 `features`
+2. `public/preload.js` 通过 `require('./Build')` 加载编译后的入口模块
+3. 再把结果挂到 `window.exports`
+4. `uTools` 根据 `feature.code` 找到对应的功能处理器
+
+`preload.js` 非常薄，只做桥接：
+
+```js
+const { build } = require("./Build")
+window.exports = build
+```
+
+这是一种很推荐的复杂项目写法，因为它把“插件声明”和“业务实现”分开了：
+
+- `plugin.json` 负责告诉 `uTools` 有哪些功能
+- `Build.ts` 负责把功能代码映射成 `window.exports`
+
+### 8.3 `Build.ts` / `Applications.ts` / `Entrance.ts` 的职责划分
+
+这个项目里这三个文件非常有代表性：
+
+- `Build.ts`：总装配入口，汇总所有 feature
+- `Applications.ts`：把不同软件或数据源注册到统一映射表
+- `Entrance.ts`：定义进入插件、搜索、选择结果后的通用行为
+
+可以把它理解成三层：
+
+1. 声明层：有哪些插件能力
+2. 聚合层：每个能力底下包含哪些应用适配器
+3. 交互层：进入、搜索、选择时具体做什么
+
+这样做的好处是，当插件功能越来越多时，不需要把所有逻辑都塞进一个 `preload.js` 或一个超大文件里。
+
+### 8.4 `parser/` 目录为什么重要
+
+这个项目最核心的业务都在 `src/parser/` 下，按软件类型继续拆分：
+
+- `browser/`
+- `editor/`
+- `ide/`
+- `notes/`
+- `office/`
+- `system/`
+
+每个解析器负责一类软件的数据源，例如：
+
+- 读取 JSON
+- 读取 SQLite
+- 读取 plist
+- 扫描目录
+- 生成最终结果项
+
+以 `Vscode.ts` 为例，它不仅负责读取配置文件，还负责：
+
+- 判断不同版本的数据文件位置
+- 根据操作系统给出默认路径
+- 解析最近项目记录
+- 生成搜索索引
+- 生成执行命令
+- 生成对应的设置项
+
+这说明复杂插件里一个“应用适配器”通常至少要同时处理：
+
+- 数据读取
+- 数据解析
+- 搜索索引
+- 打开动作
+- 用户配置
+
+### 8.5 设置界面如何模块化
+
+这个项目没有把设置写成一个简单 HTML，而是单独做了 `src/setting/` 模块，并使用 `nano-jsx` 组织 TSX 组件。
+
+这一层又分成：
+
+- `Root.tsx`：设置页总入口
+- `components/`：设置卡片、目录、公告、开关等组件
+- `css/`：样式源码
+- `Store.ts` / `Setting.ts`：设置页状态与 feature 封装
+
+如果你的插件未来也会有较多配置项，比如：
+
+- 每个功能单独配置
+- 多软件路径输入
+- 多平台说明
+- 语言切换
+- 高级选项开关
+
+那么把设置界面单独模块化是很有必要的。
+
+### 8.6 `Context.ts` 的价值
+
+复杂插件不要到处直接读 `utools.dbStorage`。这个项目专门有一个 `Context` 类统一管理：
+
+- 全局设置
+- 当前 `nativeId`
+- 各功能开关
+- 默认值
+
+这样做的好处是：
+
+- 读取配置更集中
+- 默认值更统一
+- 便于后续扩展新设置项
+- 测试和排查问题更容易
+
+如果你的插件开始出现 5 个以上设置项，就很建议加一层类似 `Context` 或 `ConfigService` 的封装。
+
+### 8.7 复杂插件的推荐构建方式
+
+参考这个项目，可以总结出一套适合 `uTools` 的工程化思路：
+
+1. 源码写在 `src/`
+2. 静态入口写在 `public/`
+3. 用 `tsc` 编译源码到 `dist/`
+4. 用脚本把 `public/` 拷贝到 `dist/`
+5. 额外生成 CSS、图标、版本信息
+6. 把 `preload` 依赖按可读目录结构复制到 `dist/node_modules`
+
+这种方式的优点是：
+
+- 保留源码可读性
+- 兼容 `uTools` 的审核要求
+- 比单文件脚本更适合中大型项目
+- 便于分模块开发和测试
+
+### 8.8 对当前仓库的启发
+
+如果你后续要把当前仓库从简单示例发展成复杂插件，建议从现在的“每个插件一个小目录”逐步升级为下面这种结构：
+
+```text
+my-plugin/
+|-- package.json
+|-- public/
+|   |-- plugin.json
+|   |-- preload.js
+|-- src/
+|   |-- Build.ts
+|   |-- Context.ts
+|   |-- Types.ts
+|   |-- features/
+|   |-- setting/
+|   |-- utils/
+|-- test/
+|-- bin/
+|-- dist/
+```
+
+其中最重要的思路不是照搬文件名，而是照搬“分层”：
+
+- `public/` 放最终插件入口文件
+- `src/` 放源码
+- `bin/` 放组装脚本
+- `dist/` 放实际提交给 `uTools` 的产物
+- `test/` 放可回归验证的解析逻辑
+
+## 9. 常见坑
 
 ### 路径写错
 
@@ -530,7 +790,7 @@ myPlugin/
 
 这不符合官方建议，也会增加审查和维护难度。
 
-## 9. 一个更完整的起步模板
+## 10. 一个更完整的起步模板
 
 ```text
 demo-plugin/
@@ -603,7 +863,7 @@ window.services = {
 </html>
 ```
 
-## 10. 总结
+## 11. 总结
 
 开发 `uTools` 插件时，可以先记住这几个核心点：
 
