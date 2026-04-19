@@ -1,0 +1,29 @@
+{
+    "pluginName": "临时编辑",
+    "version": "0.0.1",
+    "description": "纯粹的，临时编辑",
+    "author": "shiqi",
+    "logo": "logo.png",
+    "main": "index.html",
+    "features": [
+        {
+            "code": "open_temp_text",
+            "explain": "开启临时文本剪辑窗",
+            "cmds": [
+                "临时编辑",
+                "lsbj",
+                {
+                    "type": "over",
+                    "label": "临时编辑",
+                    "minLength": 1
+                }
+            ]
+        }
+    ],
+    "platform": [
+        "win32",
+        "darwin",
+        "linux"
+    ],
+    "development": {}
+}

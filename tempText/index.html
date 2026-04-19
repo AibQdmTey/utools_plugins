@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>临时文本剪辑窗</title>
+    <style>
+        body, html {
+          height: 100%;
+          width: 100%;
+          margin: 0;
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          background-color: black; /* 设置背景为黑色 */
+          color: white; /* 设置文字颜色为白色 */
+          font-size: 16px; /* 设置字体大小为 16px */
+          font-family: Arial, sans-serif; /* 设置字体 */
+        }
+
+        textarea {
+          width: 95%;
+          height: 95%;
+          background-color: #222; /* 设置编辑框背景为深灰色 */
+          border: none; /* 去除边框 */
+          padding: 10px; /* 设置内边距 */
+          color: white; /* 设置文字颜色为白色 */
+          font-size: 18px; /* 设置字体大小为 16px */
+          font-family: Arial, sans-serif; /* 设置字体 */
+          resize: none; /* 禁止用户调整大小 */
+          outline: none; /* 去除输入框焦点时的边框 */
+        }
+    </style>
+</head>
+<body>
+    <textarea id="textArea" placeholder="在此编辑文本..."></textarea>
+    <script>
+        utools.onPluginEnter(({ code, type, payload }) => {
+          console.log('用户进入插件应用', code, type, payload)
+          if (payload) {
+            console.log('set value')
+            document.getElementById('textArea').value = payload;
+          }
+        });
+        document.getElementById('textArea').addEventListener('keyup', function() {
+          // 这里可以添加一些响应键盘事件的代码，比如实时保存文本到localStorage等
+        });
+    </script>
+</body>
+</html>
