@@ -1,7 +1,6 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  /* 三层对齐的核心共享变量：任何一个修改都必须同步所有层 */
   --code-font: 'Menlo', 'Consolas', 'Monaco', 'DejaVu Sans Mono', monospace;
   --code-font-size: 13px;
   --code-line-height: 22px;
@@ -112,6 +111,7 @@ body, html {
   font-size: 11px;
   font-family: var(--code-font);
   line-height: var(--code-line-height);
+  flex-shrink: 0;
 }
 .gutter-row {
   height: var(--code-line-height);
@@ -122,67 +122,82 @@ body, html {
 }
 .gutter-row.row-del { color: #8a4040; background: #3a1414; }
 .gutter-row.row-add { color: #3a8a5a; background: #153a20; }
-
-/* ── code 区：highlight 背景层 + textarea 编辑层叠加 ── */
-.code-wrap {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
+.gutter-row.row-empty {
+  background: repeating-linear-gradient(
+    -45deg,
+    #282828,
+    #282828 3px,
+    #222222 3px,
+    #222222 9px
+  );
+  color: transparent;
 }
 
-.highlight,
+/* ── editor：contenteditable，单层 ── */
 .editor {
-  position: absolute;
-  inset: 0;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--code-padding-v) 0;
   font-family: var(--code-font);
   font-size: var(--code-font-size);
   line-height: var(--code-line-height);
-  padding: var(--code-padding-v) var(--code-padding-h);
+  outline: none;
   white-space: pre;
   tab-size: 4;
   -moz-tab-size: 4;
-}
-
-/* 高亮背景层：只渲染差异色块；文本透明，只为撑高度 */
-.highlight {
-  overflow: hidden;
-  color: transparent;
-  pointer-events: none;
-  z-index: 1;
-}
-.hl-row {
-  height: var(--code-line-height);
-  line-height: var(--code-line-height);
-  min-width: 100%;
-  width: max-content;
-  padding: 0 0;
-}
-.hl-row.row-del {
-  background: #3d1515;
-  box-shadow: inset 0 0 0 9999px rgba(244, 71, 71, 0.04);
-}
-.hl-row.row-add {
-  background: #163320;
-  box-shadow: inset 0 0 0 9999px rgba(78, 201, 148, 0.04);
-}
-.hl-row.row-eq { background: transparent; }
-
-/* 编辑层：正常可见文字，背景透明以露出 highlight 的色块 */
-.editor {
-  background: transparent;
+  caret-color: #d4d4d4;
   color: #d4d4d4;
-  border: none;
-  outline: none;
-  resize: none;
-  overflow: auto;
-  z-index: 2;
 }
-.editor::selection { background: rgba(100, 160, 210, 0.35); }
-.editor::placeholder { color: #484848; }
-
-/* 滚动条样式 */
 .editor::-webkit-scrollbar { width: 8px; height: 8px; }
 .editor::-webkit-scrollbar-track { background: transparent; }
 .editor::-webkit-scrollbar-thumb { background: #424242; border-radius: 3px; }
 .editor::-webkit-scrollbar-thumb:hover { background: #525252; }
+
+/* 空编辑器时显示 placeholder（通过 data-placeholder 属性 + :empty 伪类） */
+.editor:empty::before {
+  content: attr(data-placeholder);
+  color: #484848;
+  padding: 0 var(--code-padding-h);
+  pointer-events: none;
+}
+
+/* editor 内部的行与占位 */
+.line {
+  height: var(--code-line-height);
+  line-height: var(--code-line-height);
+  padding: 0 var(--code-padding-h);
+  white-space: pre;
+  /* line 可以比父宽以支持水平滚动 */
+  min-width: 100%;
+  width: max-content;
+}
+/* 让空 line 仍然占据一行高度 */
+.line:empty::before {
+  content: '\200B';
+}
+
+.line.row-del { background: #3d1515; }
+.line.row-add { background: #163320; }
+.line.row-eq  { background: transparent; }
+.line.row-eq:hover { background: #282a2e; }
+
+/* 占位行（spacer）：contenteditable=false + user-select:none，用户无法选中、无法把光标放进去、不会被复制 */
+.spacer {
+  height: var(--code-line-height);
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    -45deg,
+    #282828,
+    #282828 3px,
+    #222222 3px,
+    #222222 9px
+  );
+  /* 让它不算作光标可达位置 */
+  caret-color: transparent;
+}
+
+/* 禁止选区在 spacer 里扩展出可见色（Chrome 在 user-select: none 下已不高亮） */
+.spacer::selection { background: transparent; }

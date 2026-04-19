@@ -1,15 +1,21 @@
 /**
- * 插件总入口：
- * 1. 拿到 DOM 节点（左右两侧独立的 gutter / highlight / textarea 三件套）
- * 2. 绑定事件（输入 debounce、清空、交换、排序）
- * 3. 串接 diff -> buildSides -> renderSide
- * 4. 对接 utools.onPluginEnter
+ * 插件总入口（contenteditable editor 架构）：
+ *
+ * - 每一侧是一个 `.editor`（contenteditable="plaintext-only"）
+ * - 内部由 `.line`（真正的文本行）和 `.spacer`（对齐用的占位行，不可编辑、
+ *   不可选中、不会被复制）混合组成
+ * - diff 计算完成后整体重建 editor 子节点，重建前后保存/恢复光标
  */
 
 import { diffText } from './diff/LcsDiff.js';
-import { buildSides } from './diff/SideBuilder.js';
-import type { SideLine } from './diff/SideBuilder.js';
-import { renderSide, bindSideScroll } from './render/SideRenderer.js';
+import { buildAligned } from './diff/SideBuilder.js';
+import { renderAlignedPair, bindEditorGutterScroll, bindPairedVerticalScroll } from './render/SideRenderer.js';
+import {
+  extractPlainText,
+  getCaretOffset,
+  setCaretOffset,
+  setEditorPlainText,
+} from './render/EditorDom.js';
 import { smartSort } from './sort/Sorter.js';
 import { debounce } from './utils/Debounce.js';
 import { context } from './Context.js';
@@ -21,50 +27,53 @@ function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return el as T;
 }
 
-const leftInput   = $<HTMLTextAreaElement>('left-input');
-const rightInput  = $<HTMLTextAreaElement>('right-input');
+const leftEditor  = $('left-editor');
+const rightEditor = $('right-editor');
 const leftGutter  = $('left-gutter');
 const rightGutter = $('right-gutter');
-const leftHl      = $('left-hl');
-const rightHl     = $('right-hl');
 const statsEl     = $('stats');
 const clearBtn    = $<HTMLButtonElement>('clear-btn');
 const swapBtn     = $<HTMLButtonElement>('swap-btn');
 const sortBtn     = $<HTMLButtonElement>('sort-btn');
 
-/**
- * 把一段文本按 '\n' 切成行。相比 `text.split('\n')`，这里额外保证
- * 空字符串得到空数组，避免后续 SideLine 多出一条 ln=1 的幽灵行。
- */
-function splitLines(text: string): string[] {
-  return text === '' ? [] : text.split('\n');
+/** 读取 editor 当前纯文本（spacer 自动跳过） */
+function getValue(editor: HTMLElement): string {
+  return extractPlainText(editor);
 }
 
 /**
- * 兜底渲染：当某一侧文本非空但 diff 结果未覆盖它（比如对侧全空），
- * 也要把该侧的所有行当作 equal 展示，确保行号完整、高度不塌缩。
+ * 外部赋值 editor：设置扁平的 .line 结构，无高亮无占位。
+ * 调用方若希望触发 diff 需自行 runDiff。
  */
-function ensureCoverage(
-  lines: SideLine[],
-  rawText: string,
-  nextLn: number,
-): SideLine[] {
-  const raw = splitLines(rawText);
-  if (lines.length >= raw.length) return lines;
-  const extra: SideLine[] = [];
-  for (let i = lines.length; i < raw.length; i++) {
-    extra.push({ type: 'equal', ln: nextLn + (i - lines.length), text: raw[i] });
-  }
-  return lines.concat(extra);
+function setValue(editor: HTMLElement, text: string): void {
+  setEditorPlainText(editor, text);
 }
+
+/** IME 组合态锁：中文等输入期间不触发 diff 重建 */
+let composing = false;
+leftEditor.addEventListener('compositionstart', () => { composing = true; });
+rightEditor.addEventListener('compositionstart', () => { composing = true; });
+leftEditor.addEventListener('compositionend', () => {
+  composing = false;
+  scheduleDiff();
+});
+rightEditor.addEventListener('compositionend', () => {
+  composing = false;
+  scheduleDiff();
+});
 
 function runDiff(): void {
-  const leftText = leftInput.value;
-  const rightText = rightInput.value;
+  if (composing) return;
+
+  const leftText = getValue(leftEditor);
+  const rightText = getValue(rightEditor);
 
   if (!leftText && !rightText) {
-    renderSide(leftGutter, leftHl, []);
-    renderSide(rightGutter, rightHl, []);
+    // 清空视图
+    leftEditor.innerHTML = '';
+    rightEditor.innerHTML = '';
+    leftGutter.innerHTML = '';
+    rightGutter.innerHTML = '';
     statsEl.innerHTML = '';
     return;
   }
@@ -78,14 +87,26 @@ function runDiff(): void {
     else if (d.type === 'delete') delCount++;
   }
 
-  const { left, right } = buildSides(diffResult);
+  const rows = buildAligned(diffResult);
 
-  // buildSides 的行数应与各自 textarea 的行数一致；这里加一层兜底
-  const leftLines  = ensureCoverage(left,  leftText,  left.length + 1);
-  const rightLines = ensureCoverage(right, rightText, right.length + 1);
+  // 保存当前 focus 侧的光标 offset（纯文本坐标）
+  const active = document.activeElement;
+  const savedLeft  = active === leftEditor  ? getCaretOffset(leftEditor)  : null;
+  const savedRight = active === rightEditor ? getCaretOffset(rightEditor) : null;
+  const savedScrollTop = {
+    left:  leftEditor.scrollTop,
+    right: rightEditor.scrollTop,
+  };
 
-  renderSide(leftGutter,  leftHl,  leftLines);
-  renderSide(rightGutter, rightHl, rightLines);
+  renderAlignedPair(rows, leftGutter, leftEditor, rightGutter, rightEditor);
+
+  // 恢复光标 & 滚动位置
+  if (savedLeft != null) setCaretOffset(leftEditor, savedLeft);
+  if (savedRight != null) setCaretOffset(rightEditor, savedRight);
+  leftEditor.scrollTop = savedScrollTop.left;
+  rightEditor.scrollTop = savedScrollTop.right;
+  leftGutter.scrollTop = savedScrollTop.left;
+  rightGutter.scrollTop = savedScrollTop.right;
 
   if (addCount === 0 && delCount === 0) {
     statsEl.innerHTML = '<span class="ac">✓ 相同</span>';
@@ -97,36 +118,41 @@ function runDiff(): void {
 
 const scheduleDiff = debounce(runDiff, context.diffDebounceMs);
 
-leftInput.addEventListener('input', scheduleDiff);
-rightInput.addEventListener('input', scheduleDiff);
+leftEditor.addEventListener('input', scheduleDiff);
+rightEditor.addEventListener('input', scheduleDiff);
 
-bindSideScroll(leftInput,  leftGutter,  leftHl);
-bindSideScroll(rightInput, rightGutter, rightHl);
+bindEditorGutterScroll(leftEditor,  leftGutter);
+bindEditorGutterScroll(rightEditor, rightGutter);
+bindPairedVerticalScroll(leftEditor, rightEditor);
 
 clearBtn.addEventListener('click', () => {
-  leftInput.value = '';
-  rightInput.value = '';
-  runDiff();
-  leftInput.focus();
+  setValue(leftEditor, '');
+  setValue(rightEditor, '');
+  leftGutter.innerHTML = '';
+  rightGutter.innerHTML = '';
+  statsEl.innerHTML = '';
+  leftEditor.focus();
 });
 
 swapBtn.addEventListener('click', () => {
-  const tmp = leftInput.value;
-  leftInput.value = rightInput.value;
-  rightInput.value = tmp;
+  const l = getValue(leftEditor);
+  const r = getValue(rightEditor);
+  setValue(leftEditor, r);
+  setValue(rightEditor, l);
   runDiff();
 });
 
 sortBtn.addEventListener('click', () => {
-  const leftRes  = smartSort(leftInput.value);
-  const rightRes = smartSort(rightInput.value);
+  const leftText  = getValue(leftEditor);
+  const rightText = getValue(rightEditor);
+  const leftRes  = smartSort(leftText);
+  const rightRes = smartSort(rightText);
 
-  const noChange =
-    leftRes.text === leftInput.value && rightRes.text === rightInput.value;
+  const noChange = leftRes.text === leftText && rightRes.text === rightText;
   if (noChange) return;
 
-  leftInput.value = leftRes.text;
-  rightInput.value = rightRes.text;
+  setValue(leftEditor, leftRes.text);
+  setValue(rightEditor, rightRes.text);
 
   const jsonInvolved = leftRes.mode === 'json' || rightRes.mode === 'json';
   sortBtn.textContent = jsonInvolved ? '⇅ 已按 JSON key 排序' : '⇅ 已排序';
@@ -142,10 +168,10 @@ sortBtn.addEventListener('click', () => {
 if (typeof utools !== 'undefined') {
   utools.onPluginEnter(({ type, payload }: { type: string; payload: unknown }) => {
     if (typeof payload === 'string' && payload && type === 'over') {
-      leftInput.value = payload;
-      rightInput.focus();
+      setValue(leftEditor, payload);
+      rightEditor.focus();
     } else {
-      leftInput.focus();
+      leftEditor.focus();
     }
     runDiff();
   });

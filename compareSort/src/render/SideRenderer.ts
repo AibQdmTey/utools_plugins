@@ -1,62 +1,81 @@
-import type { SideLine } from '../diff/SideBuilder.js';
+import type { AlignedRow, SideCell } from '../diff/SideBuilder.js';
+import type { EditorItem, LineKind } from './EditorDom.js';
+import { renderEditor } from './EditorDom.js';
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+function rowClassOf(type: SideCell['type']): LineKind | 'empty' {
+  if (type === 'delete') return 'del';
+  if (type === 'insert') return 'add';
+  if (type === 'equal')  return 'eq';
+  return 'empty';
 }
 
-function rowClass(type: SideLine['type']): string {
-  return type === 'delete' ? 'del' : type === 'insert' ? 'add' : 'eq';
-}
-
-/**
- * 把单侧行数据渲染到 gutter（行号栏）与 highlight（pre 背景层）。
- *
- * 每行用 `<div class="hl-row row-xxx">` 包裹，内部为 HTML 转义后的文本。
- * - 行尾不再塞 `\n`，因为外层 `<div>` 天然是 block
- * - textarea 文本透明叠加在此层之上，光标仍然可见
- *
- * 为了保证 textarea 里的最后一行（如 `"a\nb"` 末尾无 `\n`）也有对应的高亮行，
- * lines 长度应等于 textarea 里的实际行数（`value.split('\n').length`）。
- *
- * 空行用 `\u00a0` 占位，防止 `<div>` 塌缩为 0 高度而与 textarea 错位。
- */
-export function renderSide(
-  gutterEl: HTMLElement,
-  highlightEl: HTMLElement,
-  lines: SideLine[],
-): void {
-  if (lines.length === 0) {
-    gutterEl.innerHTML = '';
-    highlightEl.innerHTML = '';
-    return;
-  }
-
-  let gutterHtml = '';
-  let hlHtml = '';
-  for (const line of lines) {
-    const cls = rowClass(line.type);
-    const text = line.text === '' ? '\u00a0' : escapeHtml(line.text);
-    gutterHtml += `<div class="gutter-row row-${cls}">${line.ln}</div>`;
-    hlHtml += `<div class="hl-row row-${cls}">${text}</div>`;
-  }
-  gutterEl.innerHTML = gutterHtml;
-  highlightEl.innerHTML = hlHtml;
+function cellToEditorItem(cell: SideCell): EditorItem {
+  if (cell.type === 'empty') return { kind: 'spacer' };
+  const kind = rowClassOf(cell.type) as LineKind;
+  return { kind, ln: cell.ln, text: cell.text };
 }
 
 /**
- * textarea 滚动时同步滚动对应侧的 gutter 与 highlight。
+ * 渲染 gutter 里的行号列。spacer / empty 行使用斜线纹。
  */
-export function bindSideScroll(
-  textarea: HTMLTextAreaElement,
-  gutterEl: HTMLElement,
-  highlightEl: HTMLElement,
+function renderGutter(gutter: HTMLElement, cells: SideCell[]): void {
+  let html = '';
+  for (const c of cells) {
+    if (c.type === 'empty') {
+      html += '<div class="gutter-row row-empty">\u00a0</div>';
+      continue;
+    }
+    const cls = rowClassOf(c.type);
+    const ln = c.ln != null ? String(c.ln) : '\u00a0';
+    html += `<div class="gutter-row row-${cls}">${ln}</div>`;
+  }
+  gutter.innerHTML = html;
+}
+
+/**
+ * 把对齐后的左右 AlignedRow 渲染到两侧的 gutter + editor。
+ * editor 内部用 .line / .spacer 构造，spacer 是 contenteditable=false
+ * 的占位，用户不能选中、光标进不去、也不会被复制到剪贴板。
+ */
+export function renderAlignedPair(
+  rows: AlignedRow[],
+  leftGutter: HTMLElement,
+  leftEditor: HTMLElement,
+  rightGutter: HTMLElement,
+  rightEditor: HTMLElement,
 ): void {
-  textarea.addEventListener('scroll', () => {
-    gutterEl.scrollTop = textarea.scrollTop;
-    highlightEl.scrollTop = textarea.scrollTop;
-    highlightEl.scrollLeft = textarea.scrollLeft;
+  const leftCells: SideCell[] = rows.map((r) => r.left);
+  const rightCells: SideCell[] = rows.map((r) => r.right);
+
+  renderGutter(leftGutter, leftCells);
+  renderGutter(rightGutter, rightCells);
+
+  renderEditor(leftEditor, leftCells.map(cellToEditorItem));
+  renderEditor(rightEditor, rightCells.map(cellToEditorItem));
+}
+
+/**
+ * editor 滚动时同步 gutter 的滚动位置。
+ */
+export function bindEditorGutterScroll(editor: HTMLElement, gutter: HTMLElement): void {
+  editor.addEventListener('scroll', () => {
+    gutter.scrollTop = editor.scrollTop;
   });
+}
+
+/**
+ * 把左右两个 editor 的垂直滚动互相绑定（对齐后同步滚动）。
+ */
+export function bindPairedVerticalScroll(a: HTMLElement, b: HTMLElement): void {
+  let lock = false;
+  const sync = (src: HTMLElement, dst: HTMLElement) => {
+    src.addEventListener('scroll', () => {
+      if (lock) return;
+      lock = true;
+      dst.scrollTop = src.scrollTop;
+      lock = false;
+    });
+  };
+  sync(a, b);
+  sync(b, a);
 }

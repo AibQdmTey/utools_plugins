@@ -21,10 +21,13 @@
     <div class="side-header"><span class="dot dot-red"></span>原文（旧）</div>
     <div class="side-body">
       <div class="gutter" id="left-gutter"></div>
-      <div class="code-wrap">
-        <div class="highlight" id="left-hl"></div>
-        <textarea class="editor" id="left-input" placeholder="粘贴原始文本…" spellcheck="false" wrap="off"></textarea>
-      </div>
+      <div
+        class="editor"
+        id="left-editor"
+        contenteditable="plaintext-only"
+        spellcheck="false"
+        data-placeholder="粘贴原始文本…"
+      ></div>
     </div>
   </div>
 
@@ -32,10 +35,13 @@
     <div class="side-header"><span class="dot dot-green"></span>新文（新）</div>
     <div class="side-body">
       <div class="gutter" id="right-gutter"></div>
-      <div class="code-wrap">
-        <div class="highlight" id="right-hl"></div>
-        <textarea class="editor" id="right-input" placeholder="粘贴修改后文本…" spellcheck="false" wrap="off"></textarea>
-      </div>
+      <div
+        class="editor"
+        id="right-editor"
+        contenteditable="plaintext-only"
+        spellcheck="false"
+        data-placeholder="粘贴修改后文本…"
+      ></div>
     </div>
   </div>
 </div>
