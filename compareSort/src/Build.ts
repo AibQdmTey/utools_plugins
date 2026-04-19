@@ -1,14 +1,15 @@
 /**
  * 插件总入口：
- * 1. 拿到 DOM 节点
- * 2. 绑定事件（输入 debounce、清空、交换、排序、复制）
- * 3. 串接 diff -> split -> render
+ * 1. 拿到 DOM 节点（左右两侧独立的 gutter / highlight / textarea 三件套）
+ * 2. 绑定事件（输入 debounce、清空、交换、排序）
+ * 3. 串接 diff -> buildSides -> renderSide
  * 4. 对接 utools.onPluginEnter
  */
 
-import { diffText, lcsLines } from './diff/LcsDiff.js';
-import { buildSplitRows } from './diff/SplitBuilder.js';
-import { renderSplit, installSyncScroll } from './render/SplitRenderer.js';
+import { diffText } from './diff/LcsDiff.js';
+import { buildSides } from './diff/SideBuilder.js';
+import type { SideLine } from './diff/SideBuilder.js';
+import { renderSide, bindSideScroll } from './render/SideRenderer.js';
 import { smartSort } from './sort/Sorter.js';
 import { debounce } from './utils/Debounce.js';
 import { context } from './Context.js';
@@ -20,25 +21,50 @@ function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return el as T;
 }
 
-const leftInput  = $<HTMLTextAreaElement>('left-input');
-const rightInput = $<HTMLTextAreaElement>('right-input');
-const leftPanel  = $('left-panel');
-const rightPanel = $('right-panel');
-const statsEl    = $('stats');
-const copyBtn    = $<HTMLButtonElement>('copy-btn');
-const clearBtn   = $<HTMLButtonElement>('clear-btn');
-const swapBtn    = $<HTMLButtonElement>('swap-btn');
-const sortBtn    = $<HTMLButtonElement>('sort-btn');
+const leftInput   = $<HTMLTextAreaElement>('left-input');
+const rightInput  = $<HTMLTextAreaElement>('right-input');
+const leftGutter  = $('left-gutter');
+const rightGutter = $('right-gutter');
+const leftHl      = $('left-hl');
+const rightHl     = $('right-hl');
+const statsEl     = $('stats');
+const clearBtn    = $<HTMLButtonElement>('clear-btn');
+const swapBtn     = $<HTMLButtonElement>('swap-btn');
+const sortBtn     = $<HTMLButtonElement>('sort-btn');
 
-const EMPTY_HINT = '在上方输入原文与新文，差异将自动显示';
+/**
+ * 把一段文本按 '\n' 切成行。相比 `text.split('\n')`，这里额外保证
+ * 空字符串得到空数组，避免后续 SideLine 多出一条 ln=1 的幽灵行。
+ */
+function splitLines(text: string): string[] {
+  return text === '' ? [] : text.split('\n');
+}
+
+/**
+ * 兜底渲染：当某一侧文本非空但 diff 结果未覆盖它（比如对侧全空），
+ * 也要把该侧的所有行当作 equal 展示，确保行号完整、高度不塌缩。
+ */
+function ensureCoverage(
+  lines: SideLine[],
+  rawText: string,
+  nextLn: number,
+): SideLine[] {
+  const raw = splitLines(rawText);
+  if (lines.length >= raw.length) return lines;
+  const extra: SideLine[] = [];
+  for (let i = lines.length; i < raw.length; i++) {
+    extra.push({ type: 'equal', ln: nextLn + (i - lines.length), text: raw[i] });
+  }
+  return lines.concat(extra);
+}
 
 function runDiff(): void {
   const leftText = leftInput.value;
   const rightText = rightInput.value;
 
   if (!leftText && !rightText) {
-    leftPanel.innerHTML = `<div class="hint">${EMPTY_HINT}</div>`;
-    rightPanel.innerHTML = '';
+    renderSide(leftGutter, leftHl, []);
+    renderSide(rightGutter, rightHl, []);
     statsEl.innerHTML = '';
     return;
   }
@@ -52,18 +78,21 @@ function runDiff(): void {
     else if (d.type === 'delete') delCount++;
   }
 
+  const { left, right } = buildSides(diffResult);
+
+  // buildSides 的行数应与各自 textarea 的行数一致；这里加一层兜底
+  const leftLines  = ensureCoverage(left,  leftText,  left.length + 1);
+  const rightLines = ensureCoverage(right, rightText, right.length + 1);
+
+  renderSide(leftGutter,  leftHl,  leftLines);
+  renderSide(rightGutter, rightHl, rightLines);
+
   if (addCount === 0 && delCount === 0) {
-    leftPanel.innerHTML = '<div class="hint ok">✓ 两段文本完全相同</div>';
-    rightPanel.innerHTML = '';
-    statsEl.innerHTML = '';
-    return;
+    statsEl.innerHTML = '<span class="ac">✓ 相同</span>';
+  } else {
+    statsEl.innerHTML =
+      `<span class="ac">+${addCount}</span>&nbsp;<span class="dc">-${delCount}</span>`;
   }
-
-  const rows = buildSplitRows(diffResult, context.collapseContext);
-  renderSplit(leftPanel, rightPanel, rows);
-
-  statsEl.innerHTML =
-    `<span class="ac">+${addCount}</span>&nbsp;<span class="dc">-${delCount}</span>`;
 }
 
 const scheduleDiff = debounce(runDiff, context.diffDebounceMs);
@@ -71,7 +100,8 @@ const scheduleDiff = debounce(runDiff, context.diffDebounceMs);
 leftInput.addEventListener('input', scheduleDiff);
 rightInput.addEventListener('input', scheduleDiff);
 
-installSyncScroll(leftPanel, rightPanel);
+bindSideScroll(leftInput,  leftGutter,  leftHl);
+bindSideScroll(rightInput, rightGutter, rightHl);
 
 clearBtn.addEventListener('click', () => {
   leftInput.value = '';
@@ -98,7 +128,6 @@ sortBtn.addEventListener('click', () => {
   leftInput.value = leftRes.text;
   rightInput.value = rightRes.text;
 
-  // 只要有任一侧按 JSON key 排序，就给出 JSON 反馈；否则走行排序反馈
   const jsonInvolved = leftRes.mode === 'json' || rightRes.mode === 'json';
   sortBtn.textContent = jsonInvolved ? '⇅ 已按 JSON key 排序' : '⇅ 已排序';
   sortBtn.classList.add('active');
@@ -108,29 +137,6 @@ sortBtn.addEventListener('click', () => {
   }, 1600);
 
   runDiff();
-});
-
-copyBtn.addEventListener('click', () => {
-  const left = leftInput.value;
-  const right = rightInput.value;
-  if (!left && !right) return;
-
-  const diffResult = lcsLines(
-    left ? left.split('\n') : [],
-    right ? right.split('\n') : [],
-  );
-  const text = diffResult
-    .map((d) => (d.type === 'insert' ? '+ ' : d.type === 'delete' ? '- ' : '  ') + d.text)
-    .join('\n');
-
-  navigator.clipboard.writeText(text).then(() => {
-    copyBtn.textContent = '已复制 ✓';
-    copyBtn.classList.add('copied');
-    setTimeout(() => {
-      copyBtn.textContent = '复制 diff';
-      copyBtn.classList.remove('copied');
-    }, 1800);
-  });
 });
 
 if (typeof utools !== 'undefined') {

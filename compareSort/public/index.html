@@ -13,32 +13,29 @@
   <span id="stats"></span>
   <button id="sort-btn" title="智能排序：合法 JSON 按 key 递归排序；否则按行字典序">⇅ 排序对比</button>
   <button id="swap-btn">⇄ 交换</button>
-  <button id="copy-btn">复制 diff</button>
   <button id="clear-btn">清空</button>
 </div>
 
-<div id="main">
-  <div id="input-area">
-    <div class="inp-panel">
-      <div class="inp-label"><span class="dot dot-red"></span>原文（旧）</div>
-      <textarea id="left-input" placeholder="粘贴原始文本…" spellcheck="false"></textarea>
-    </div>
-    <div class="inp-panel">
-      <div class="inp-label"><span class="dot dot-green"></span>新文（新）</div>
-      <textarea id="right-input" placeholder="粘贴修改后文本…" spellcheck="false"></textarea>
+<div id="sides">
+  <div class="side" id="left-side">
+    <div class="side-header"><span class="dot dot-red"></span>原文（旧）</div>
+    <div class="side-body">
+      <div class="gutter" id="left-gutter"></div>
+      <div class="code-wrap">
+        <div class="highlight" id="left-hl"></div>
+        <textarea class="editor" id="left-input" placeholder="粘贴原始文本…" spellcheck="false" wrap="off"></textarea>
+      </div>
     </div>
   </div>
 
-  <div id="diff-area">
-    <div id="diff-header">
-      <div class="diff-col-label">旧版本</div>
-      <div class="diff-col-label">新版本</div>
-    </div>
-    <div id="diff-panels">
-      <div class="diff-panel" id="left-panel">
-        <div class="hint">在上方输入原文与新文，差异将自动显示</div>
+  <div class="side" id="right-side">
+    <div class="side-header"><span class="dot dot-green"></span>新文（新）</div>
+    <div class="side-body">
+      <div class="gutter" id="right-gutter"></div>
+      <div class="code-wrap">
+        <div class="highlight" id="right-hl"></div>
+        <textarea class="editor" id="right-input" placeholder="粘贴修改后文本…" spellcheck="false" wrap="off"></textarea>
       </div>
-      <div class="diff-panel" id="right-panel"></div>
     </div>
   </div>
 </div>
