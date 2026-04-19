@@ -9,7 +9,7 @@
 import { diffText, lcsLines } from './diff/LcsDiff.js';
 import { buildSplitRows } from './diff/SplitBuilder.js';
 import { renderSplit, installSyncScroll } from './render/SplitRenderer.js';
-import { sortLines } from './sort/Sorter.js';
+import { smartSort } from './sort/Sorter.js';
 import { debounce } from './utils/Debounce.js';
 import { context } from './Context.js';
 import type { DiffLine } from './Types.js';
@@ -88,17 +88,25 @@ swapBtn.addEventListener('click', () => {
 });
 
 sortBtn.addEventListener('click', () => {
-  const leftSorted  = sortLines(leftInput.value);
-  const rightSorted = sortLines(rightInput.value);
-  if (leftSorted === leftInput.value && rightSorted === rightInput.value) return;
-  leftInput.value = leftSorted;
-  rightInput.value = rightSorted;
-  sortBtn.textContent = '⇅ 已排序';
+  const leftRes  = smartSort(leftInput.value);
+  const rightRes = smartSort(rightInput.value);
+
+  const noChange =
+    leftRes.text === leftInput.value && rightRes.text === rightInput.value;
+  if (noChange) return;
+
+  leftInput.value = leftRes.text;
+  rightInput.value = rightRes.text;
+
+  // 只要有任一侧按 JSON key 排序，就给出 JSON 反馈；否则走行排序反馈
+  const jsonInvolved = leftRes.mode === 'json' || rightRes.mode === 'json';
+  sortBtn.textContent = jsonInvolved ? '⇅ 已按 JSON key 排序' : '⇅ 已排序';
   sortBtn.classList.add('active');
   setTimeout(() => {
     sortBtn.textContent = '⇅ 排序对比';
     sortBtn.classList.remove('active');
   }, 1600);
+
   runDiff();
 });
 
